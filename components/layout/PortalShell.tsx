@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Menu, X, ChevronDown } from "lucide-react";
+import { ChevronDown, Eye, Menu, Save, X } from "lucide-react";
 import type { DepartmentTabId, PublishStatus } from "@/types/department";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +33,9 @@ export interface PortalShellProps {
   onSelectTab: (tab: DepartmentTabId) => void;
   onToggleStatus: () => void;
   onPreview: () => void;
+  onSave: () => void;
+  saveMessage: string;
+  saveStatus: "idle" | "saved" | "unsaved" | "error";
   onSignOut?: () => void;
   pendingAlumniCount?: number;
   children: ReactNode;
@@ -64,6 +67,9 @@ export function PortalShell({
   onSelectTab,
   onToggleStatus,
   onPreview,
+  onSave,
+  saveMessage,
+  saveStatus,
   onSignOut,
   pendingAlumniCount = 0,
   children,
@@ -271,7 +277,7 @@ export function PortalShell({
       </nav>
 
       {/* Main Bordered White Sheet (matches NIT JSR Student Portal content box) */}
-      <main className="flex-1 w-full px-0 sm:px-3 pt-3 pb-4">
+      <main className="flex-1 w-full px-0 pt-3 pb-24 sm:px-3 lg:pb-4">
         <div className="w-full border border-[#cccccc] bg-white">
           {/* Clean full-width department context strip — no truncation */}
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-[#dcdcdc] bg-[#f8f9fa] px-3.5 py-2 sm:px-5">
@@ -281,13 +287,28 @@ export function PortalShell({
                 ({departmentCode})
               </span>
             </p>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <span
+                aria-live="polite"
+                className={cn(
+                  "hidden text-[11px] sm:inline",
+                  saveStatus === "saved"
+                    ? "text-[#2b542c]"
+                    : saveStatus === "unsaved"
+                      ? "text-[#8a6d3b]"
+                      : saveStatus === "error"
+                        ? "text-[#a94442]"
+                        : "text-[#555555]"
+                )}
+              >
+                {saveMessage}
+              </span>
               <button
                 type="button"
                 onClick={onToggleStatus}
                 title="Click to toggle Published / Draft status"
                 className={cn(
-                  "px-2.5 py-0.5 text-[11px] font-semibold border cursor-pointer",
+                  "inline-flex min-h-9 items-center border px-3 text-[11px] font-semibold cursor-pointer",
                   status === "Published"
                     ? "border-[#3c763d] bg-[#dff0d8] text-[#2b542c]"
                     : "border-[#8a6d3b] bg-[#fcf8e3] text-[#66512c]"
@@ -297,8 +318,16 @@ export function PortalShell({
               </button>
               <button
                 type="button"
+                onClick={onSave}
+                className="hidden min-h-9 items-center gap-1.5 border border-[#2e6da4] bg-[#337ab7] px-3 text-[11px] font-semibold text-white hover:bg-[#286090] lg:inline-flex"
+              >
+                <Save aria-hidden="true" className="h-3.5 w-3.5" />
+                Save changes
+              </button>
+              <button
+                type="button"
                 onClick={onPreview}
-                className="px-2.5 py-0.5 text-[11px] font-semibold bg-[#337ab7] hover:bg-[#286090] text-white border border-[#2e6da4] rounded-[2px] cursor-pointer"
+                className="hidden min-h-9 items-center border border-[#2e6da4] bg-[#337ab7] px-3 text-[11px] font-semibold text-white hover:bg-[#286090] lg:inline-flex"
               >
                 Preview Page
               </button>
@@ -308,6 +337,42 @@ export function PortalShell({
           <div className="px-3 py-4 sm:px-5 sm:py-5">{children}</div>
         </div>
       </main>
+
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#cccccc] bg-white px-3 py-2 shadow-[0_-4px_14px_rgba(0,0,0,0.08)] lg:hidden">
+        <p
+          aria-live="polite"
+          className={cn(
+            "mb-1.5 truncate text-[10.5px]",
+            saveStatus === "saved"
+              ? "text-[#2b542c]"
+              : saveStatus === "unsaved"
+                ? "text-[#8a6d3b]"
+                : saveStatus === "error"
+                  ? "text-[#a94442]"
+                  : "text-[#555555]"
+          )}
+        >
+          {saveMessage}
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onPreview}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 border border-[#adadad] bg-white px-3 text-[12px] font-semibold text-[#0052a5]"
+          >
+            <Eye aria-hidden="true" className="h-4 w-4" />
+            Preview
+          </button>
+          <button
+            type="button"
+            onClick={onSave}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 border border-[#2e6da4] bg-[#337ab7] px-3 text-[12px] font-semibold text-white"
+          >
+            <Save aria-hidden="true" className="h-4 w-4" />
+            Save changes
+          </button>
+        </div>
+      </div>
 
       {/* Official Institutional Footer (matches Screenshot 1) */}
       <footer className="mt-auto w-full px-0 sm:px-3 pb-4">

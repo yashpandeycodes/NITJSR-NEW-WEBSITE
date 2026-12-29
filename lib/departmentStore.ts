@@ -67,14 +67,15 @@ export function loadStoredDepartmentState(slug: string): DepartmentState | null 
 export function saveStoredDepartmentState(
   slug: string,
   state: DepartmentState
-): void {
-  if (typeof window === "undefined") return;
+): boolean {
+  if (typeof window === "undefined") return false;
   try {
     const raw = window.localStorage.getItem(DEPT_STATES_KEY);
     const map = raw ? (JSON.parse(raw) as Record<string, DepartmentState>) : {};
     map[slug.toLowerCase()] = state;
     window.localStorage.setItem(DEPT_STATES_KEY, JSON.stringify(map));
+    return true;
   } catch {
-    // Ignore storage quota errors in demo mode
+    return false;
   }
 }

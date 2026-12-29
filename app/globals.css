@@ -53,6 +53,16 @@ body {
   background-color: #eef5fc;
 }
 
+.nit-portal .department-directory-table thead th {
+  padding: 9px 10px;
+  font-size: 13px;
+}
+
+.nit-portal .department-directory-table tbody td {
+  padding: 9px 10px;
+  font-size: 13px;
+}
+
 /* Keep form sections flat and sharp like classic government portals */
 .nit-portal a {
   text-underline-offset: 2px;

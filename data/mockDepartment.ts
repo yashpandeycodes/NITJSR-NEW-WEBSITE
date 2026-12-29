@@ -1242,6 +1242,25 @@ export function createDepartmentStarter(params: {
   };
 }
 
+export function createDepartmentFromDirectoryEntry(
+  entry: DepartmentDirectoryEntry
+): DepartmentState {
+  const hodAdmin =
+    entry.admins.find((admin) => admin.role === "HOD" && admin.status === "Active") ??
+    entry.admins[0];
+
+  return createDepartmentStarter({
+    slug: entry.slug,
+    name: entry.name,
+    shortCode: entry.shortCode,
+    category: entry.category,
+    establishedYear: entry.establishedYear,
+    status: entry.status === "Draft" ? "Draft" : "Published",
+    hodName: hodAdmin?.name ?? "Head of Department",
+    hodEmail: hodAdmin?.email ?? `hod.${entry.slug}@nitjsr.ac.in`,
+  });
+}
+
 export const mockDepartmentsBySlug: Record<string, DepartmentState> = {
   cse: initialDepartmentData,
   ec: createDepartmentStarter({
