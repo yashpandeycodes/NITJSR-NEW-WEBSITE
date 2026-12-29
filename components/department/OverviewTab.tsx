@@ -1,7 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Save } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type {
   DepartmentCategory,
   DepartmentOverview,
@@ -11,7 +10,6 @@ import { slugify } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { SectionCard } from "@/components/layout/SectionCard";
 import {
-  Button,
   FileUpload,
   Input,
   Select,
@@ -21,8 +19,10 @@ import {
 interface OverviewTabProps {
   data: DepartmentOverview;
   faculty: FacultyMember[];
-  onSave: (updated: DepartmentOverview) => void;
+  onSave: (updated: DepartmentOverview) => boolean;
   onNotify: (message: string, tone?: "success" | "info" | "error") => void;
+  onDirty: () => void;
+  onRegisterSave: (save: (() => void) | null) => void;
 }
 
 const categoryOptions = [
@@ -36,9 +36,21 @@ export function OverviewTab({
   faculty,
   onSave,
   onNotify,
+  onDirty,
+  onRegisterSave,
 }: OverviewTabProps) {
   const [form, setForm] = useState<DepartmentOverview>(data);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const requestSave = useCallback(() => {
+    formRef.current?.requestSubmit();
+  }, []);
+
+  useEffect(() => {
+    onRegisterSave(requestSave);
+    return () => onRegisterSave(null);
+  }, [onRegisterSave, requestSave]);
 
   const facultyOptions = faculty.map((f) => ({
     label: `${f.name} (${f.designation})`,
@@ -52,6 +64,7 @@ export function OverviewTab({
     value: DepartmentOverview[K]
   ) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+    onDirty();
     if (errors[key]) {
       setErrors((prev) => {
         const next = { ...prev };
@@ -75,20 +88,20 @@ export function OverviewTab({
       onNotify("Please fix the highlighted required fields.", "error");
       return;
     }
-    onSave({ ...form, slug: slugify(form.slug) });
-    onNotify("Department overview & HOD details saved successfully.");
+    const saved = onSave({ ...form, slug: slugify(form.slug) });
+    onNotify(
+      saved
+        ? "Department overview & HOD details saved locally."
+        : "Could not save changes in this browser.",
+      saved ? "success" : "error"
+    );
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
       <PageHeader
         title="Overview & HOD"
         description="Manage the department identity, branding media, public description, Head of Department message, and office contact details."
-        actions={
-          <Button type="submit" leftIcon={<Save className="h-4 w-4" />}>
-            Save Changes
-          </Button>
-        }
       />
 
       <SectionCard
@@ -264,11 +277,6 @@ export function OverviewTab({
         </div>
       </SectionCard>
 
-      <div className="flex justify-end pb-4">
-        <Button type="submit" size="lg" leftIcon={<Save className="h-4 w-4" />}>
-          Save Changes
-        </Button>
-      </div>
     </form>
   );
 }

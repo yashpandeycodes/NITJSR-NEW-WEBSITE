@@ -12,11 +12,15 @@ import type {
   DirectoryStatus,
 } from "@/types/department";
 import {
+  createDepartmentFromDirectoryEntry,
   initialAccessLogs,
   initialDepartmentDirectory,
+  mockDepartmentsBySlug,
 } from "@/data/mockDepartment";
+import { getDepartmentReadiness, type DepartmentReadiness } from "@/lib/departmentReadiness";
 import {
   loadStoredDirectory,
+  loadStoredDepartmentState,
   loadStoredLogs,
   saveStoredDirectory,
   saveStoredLogs,
@@ -64,10 +68,71 @@ function nowLogTimestamp(): string {
   return `${date} ${time}`;
 }
 
+function DepartmentReadinessSummary({
+  readiness,
+  compact = false,
+}: {
+  readiness: DepartmentReadiness;
+  compact?: boolean;
+}) {
+  const nextStep = readiness.missingCoreItems[0]?.message;
+
+  return (
+    <div className={cn("space-y-1", compact ? "max-w-sm" : "w-full")}>
+      <div className="flex items-center justify-between gap-2 text-[11px]">
+        <span className="font-medium text-[#333333]">
+          Core profile {readiness.completedCoreSections}/
+          {readiness.totalCoreSections}
+        </span>
+        <span className="font-semibold text-[#0052a5]">
+          {readiness.percentage}%
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Core profile completion"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={readiness.percentage}
+        className="h-1.5 overflow-hidden bg-[#e5e7eb]"
+      >
+        <div
+          className="h-full bg-[#337ab7] transition-[width]"
+          style={{ width: `${readiness.percentage}%` }}
+        />
+      </div>
+      <p className="text-[10.5px] leading-snug text-[#666666]">
+        {nextStep
+          ? `Next: ${nextStep}`
+          : `${readiness.optionalSectionsWithContent}/${readiness.totalOptionalSections} optional sections have content`}
+      </p>
+    </div>
+  );
+}
+
+function buildDepartmentReadinessMap(
+  departments: DepartmentDirectoryEntry[],
+  includeStoredState: boolean
+): Record<string, DepartmentReadiness> {
+  return Object.fromEntries(
+    departments.map((department) => {
+      const slug = department.slug.toLowerCase();
+      const departmentState =
+        (includeStoredState ? loadStoredDepartmentState(slug) : null) ??
+        mockDepartmentsBySlug[slug] ??
+        createDepartmentFromDirectoryEntry(department);
+      return [slug, getDepartmentReadiness(departmentState)];
+    })
+  );
+}
+
 export function DepartmentsDirectoryClient() {
   const [departments, setDepartments] = useState<DepartmentDirectoryEntry[]>(
     initialDepartmentDirectory
   );
+  const [readinessBySlug, setReadinessBySlug] = useState<
+    Record<string, DepartmentReadiness>
+  >(() => buildDepartmentReadinessMap(initialDepartmentDirectory, false));
   const [logs, setLogs] = useState<AdminAccessLog[]>(initialAccessLogs);
   const [view, setView] = useState<SuperAdminView>("directory");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -81,6 +146,7 @@ export function DepartmentsDirectoryClient() {
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   // Add / Edit Department Modal
   const [deptModalOpen, setDeptModalOpen] = useState(false);
@@ -129,7 +195,11 @@ export function DepartmentsDirectoryClient() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setDepartments(loadStoredDirectory(initialDepartmentDirectory));
+      const storedDepartments = loadStoredDirectory(initialDepartmentDirectory);
+      setDepartments(storedDepartments);
+      setReadinessBySlug(
+        buildDepartmentReadinessMap(storedDepartments, true)
+      );
       setLogs(loadStoredLogs(initialAccessLogs));
     }, 0);
     return () => window.clearTimeout(timer);
@@ -156,6 +226,7 @@ export function DepartmentsDirectoryClient() {
 
   const persistDepartments = (next: DepartmentDirectoryEntry[]) => {
     setDepartments(next);
+    setReadinessBySlug(buildDepartmentReadinessMap(next, true));
     saveStoredDirectory(next);
   };
 
@@ -182,6 +253,14 @@ export function DepartmentsDirectoryClient() {
     (sum, d) => sum + d.admins.filter((a) => a.status === "Active").length,
     0
   );
+  const categoryStatusFilterCount = [categoryFilter, statusFilter].filter(
+    (filter) => filter !== "ALL"
+  ).length;
+  const activeFilterCount = [
+    searchQuery.trim(),
+    categoryFilter !== "ALL",
+    statusFilter !== "ALL",
+  ].filter(Boolean).length;
 
   const filteredDepartments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -402,39 +481,39 @@ export function DepartmentsDirectoryClient() {
   return (
     <div className="nit-portal min-h-screen flex flex-col bg-white text-[#111111] font-sans">
       {/* Official Institutional Header */}
-      <header className="w-full bg-[#f8f8f8] border-b border-[#dcdcdc] px-4 py-3.5 sm:px-6 md:py-4">
-        <div className="w-full flex flex-col gap-3 md:flex-row md:items-stretch md:justify-between md:min-h-[92px]">
-          <div className="flex items-center gap-6 sm:gap-12 md:gap-20 lg:gap-28 md:pl-[5%] lg:pl-[6%] min-w-0">
+      <header className="w-full border-b border-[#dcdcdc] bg-[#f8f8f8] px-3 py-3 sm:px-6 sm:py-4">
+        <div className="flex w-full flex-col gap-2 md:min-h-[92px] md:flex-row md:items-stretch md:justify-between md:gap-3">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-5 md:gap-8 md:pl-[5%] lg:gap-12 lg:pl-[6%]">
             <div className="shrink-0 flex items-center">
               {!logoFailed ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   src="/nit_logo.png"
                   alt="NIT Jamshedpur Logo"
-                  className="h-16 w-16 sm:h-[76px] sm:w-[76px] object-contain invert"
+                  className="h-12 w-12 object-contain invert sm:h-16 sm:w-16"
                   onError={() => setLogoFailed(true)}
                 />
               ) : (
-                <div className="flex h-16 w-16 sm:h-[76px] sm:w-[76px] items-center justify-center border border-[#0052a5] bg-white text-[11px] font-bold text-[#0052a5]">
+                <div className="flex h-12 w-12 items-center justify-center border border-[#0052a5] bg-white text-[10px] font-bold text-[#0052a5] sm:h-16 sm:w-16 sm:text-[11px]">
                   NIT JSR
                 </div>
               )}
             </div>
-            <div className="min-w-0 leading-snug space-y-0.5">
-              <h1 className="text-[21px] sm:text-[25px] font-normal text-[#0052a5] leading-tight">
+            <div className="min-w-0 space-y-0.5 leading-snug">
+              <h1 className="text-[17px] font-semibold leading-tight text-[#0052a5] sm:text-[22px]">
                 Department Admin Portal
               </h1>
-              <p className="text-[12.5px] sm:text-[13.5px] text-[#111111] pt-0.5">
-                National Institute of Technology Jamshedpur, Jamshedpur
+              <p className="pt-0.5 text-[11px] text-[#111111] sm:text-[13px]">
+                National Institute of Technology, Jamshedpur
               </p>
-              <p className="text-[10px] sm:text-[10.5px] text-[#333333]">
+              <p className="hidden text-[10.5px] text-[#333333] sm:block">
                 An Institute of National Importance Established by Government of India
               </p>
             </div>
           </div>
 
-          <div className="flex flex-col items-start md:items-end md:justify-end text-[11.5px] text-[#111111] leading-relaxed shrink-0 md:pr-1">
-            <p className="min-h-[16px]">
+          <div className="flex shrink-0 items-center justify-between gap-2 text-[11px] leading-relaxed text-[#111111] sm:text-[11.5px] md:flex-col md:items-end md:justify-end md:pr-1">
+            <p className="hidden min-h-[16px] sm:block">
               {clock ? (
                 <>
                   {clock.datePart} | <strong>{clock.timePart}</strong>
@@ -444,7 +523,7 @@ export function DepartmentsDirectoryClient() {
               )}
             </p>
             <p>
-              <span className="italic">Welcome SUPER ADMIN (WEB CELL)</span>
+              <span className="italic">Welcome Super Admin</span>
               {" | "}
               <button
                 type="button"
@@ -568,86 +647,190 @@ export function DepartmentsDirectoryClient() {
       </nav>
 
       {/* Main Bordered White Sheet */}
-      <main className="flex-1 w-full px-0 sm:px-3 pt-3 pb-4">
-        <div className="w-full border border-[#cccccc] bg-white px-3 py-4 sm:px-5 sm:py-5 space-y-4">
+      <main className="flex-1 w-full px-3 py-4 sm:px-4 lg:px-6">
+        <div className="mx-auto w-full max-w-7xl border border-[#cccccc] bg-white px-3 py-4 sm:px-5 sm:py-5 space-y-4">
           {view === "directory" ? (
             <>
-              <div className="border-b border-[#cccccc] pb-3 text-center">
-                <h2 className="text-[22px] sm:text-[25px] font-normal text-[#e02020]">
-                  Departments Directory
-                </h2>
-                <p className="mt-1 text-[12px] text-[#444444]">
-                  Super Admin console to register departments, manage HOD /
-                  Department Admin access, and open individual department portals.
-                </p>
+              <div className="flex flex-col gap-1 border-b border-[#cccccc] pb-3 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <h2 className="text-[22px] sm:text-[25px] font-semibold text-[#0052a5]">
+                    Departments Directory
+                  </h2>
+                  <p className="mt-1 text-[12px] text-[#444444]">
+                    Manage departments, assigned admins, and department workspaces.
+                  </p>
+                </div>
               </div>
 
               {/* Summary Strip */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="border border-[#c8c8c8] bg-[#f8f9fa] px-4 py-2.5 flex items-center justify-between">
-                  <span className="text-[12px] font-bold text-[#333333]">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
+                <div className="flex items-center justify-between border border-[#c8c8c8] bg-[#f8f9fa] px-3 py-2 sm:px-4 sm:py-2.5">
+                  <span className="text-[11px] font-bold text-[#333333] sm:text-[12px]">
                     Total Departments
                   </span>
-                  <span className="text-[20px] font-bold text-[#0052a5]">
+                  <span className="text-[18px] font-bold text-[#0052a5] sm:text-[20px]">
                     {totalCount}
                   </span>
                 </div>
-                <div className="border border-[#c8c8c8] bg-[#f8f9fa] px-4 py-2.5 flex items-center justify-between">
-                  <span className="text-[12px] font-bold text-[#333333]">
-                    Active / Published
+                <div className="flex items-center justify-between border border-[#c8c8c8] bg-[#f8f9fa] px-3 py-2 sm:px-4 sm:py-2.5">
+                  <span className="text-[11px] font-bold text-[#333333] sm:text-[12px]">
+                    Published Departments
                   </span>
-                  <span className="text-[20px] font-bold text-[#2b542c]">
+                  <span className="text-[18px] font-bold text-[#2b542c] sm:text-[20px]">
                     {publishedCount}
                   </span>
                 </div>
-                <div className="border border-[#c8c8c8] bg-[#f8f9fa] px-4 py-2.5 flex items-center justify-between">
-                  <span className="text-[12px] font-bold text-[#333333]">
-                    Assigned Active Admins
+                <div className="col-span-2 flex items-center justify-between border border-[#c8c8c8] bg-[#f8f9fa] px-3 py-2 sm:col-span-1 sm:px-4 sm:py-2.5">
+                  <span className="text-[11px] font-bold text-[#333333] sm:text-[12px]">
+                    Active Admins
                   </span>
-                  <span className="text-[20px] font-bold text-[#111111]">
+                  <span className="text-[18px] font-bold text-[#111111] sm:text-[20px]">
                     {assignedAdminCount}
                   </span>
                 </div>
               </div>
 
               {/* Filter & Action Bar */}
-              <div className="border border-[#c8c8c8] bg-[#f2f2f2] p-3 flex flex-col gap-2.5 lg:flex-row lg:items-end lg:justify-between">
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 flex-1">
+              <div className="border border-[#c8c8c8] bg-[#f8f9fa] p-3 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 flex-1">
                   <Input
                     label="Search Department"
-                    placeholder="Name, code (e.g., CSE, EC), or slug..."
+                    placeholder="Search by name, code, or slug"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
+                    className="min-h-11"
                   />
-                  <Select
-                    label="Category"
-                    value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value)}
-                    options={[
-                      { label: "All Categories", value: "ALL" },
-                      { label: "Engineering", value: "Engineering" },
-                      { label: "Science", value: "Science" },
-                      { label: "Humanities", value: "Humanities" },
-                    ]}
-                  />
-                  <Select
-                    label="Status"
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    options={[
-                      { label: "All Statuses", value: "ALL" },
-                      { label: "Published", value: "Published" },
-                      { label: "Draft", value: "Draft" },
-                      { label: "Archived", value: "Archived" },
-                    ]}
-                  />
+                  <div
+                    id="department-category-filter"
+                    className={cn(
+                      mobileFiltersOpen ? "block" : "hidden",
+                      "sm:block"
+                    )}
+                  >
+                    <Select
+                      label="Category"
+                      value={categoryFilter}
+                      onChange={(e) => setCategoryFilter(e.target.value)}
+                      options={[
+                        { label: "All Categories", value: "ALL" },
+                        { label: "Engineering", value: "Engineering" },
+                        { label: "Science", value: "Science" },
+                        { label: "Humanities", value: "Humanities" },
+                      ]}
+                      className="min-h-11"
+                    />
+                  </div>
+                  <div
+                    id="department-status-filter"
+                    className={cn(
+                      mobileFiltersOpen ? "block" : "hidden",
+                      "sm:block"
+                    )}
+                  >
+                    <Select
+                      label="Status"
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                      options={[
+                        { label: "All Statuses", value: "ALL" },
+                        { label: "Published", value: "Published" },
+                        { label: "Draft", value: "Draft" },
+                        { label: "Archived", value: "Archived" },
+                      ]}
+                      className="min-h-11"
+                    />
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  aria-controls="department-category-filter department-status-filter"
+                  aria-expanded={mobileFiltersOpen}
+                  onClick={() => setMobileFiltersOpen((open) => !open)}
+                  className="flex min-h-11 items-center justify-between border border-[#adadad] bg-white px-3 text-left text-[12px] font-semibold text-[#0052a5] sm:hidden"
+                >
+                  <span>
+                    {mobileFiltersOpen
+                      ? "Hide filters"
+                      : categoryStatusFilterCount > 0
+                        ? `Show filters (${categoryStatusFilterCount} active)`
+                        : "Show category and status filters"}
+                  </span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn(
+                      "h-4 w-4 transition-transform",
+                      mobileFiltersOpen && "rotate-180"
+                    )}
+                  />
+                </button>
                 <Button
                   leftIcon={<Plus className="h-3.5 w-3.5" />}
                   onClick={openAddDept}
+                  className="min-h-11 h-auto w-full lg:w-auto"
                 >
                   Add Department
                 </Button>
+              </div>
+
+              <div
+                aria-live="polite"
+                className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <p className="text-[12px] text-[#555555]">
+                  Showing{" "}
+                  <span className="font-semibold text-[#222222]">
+                    {filteredDepartments.length}
+                  </span>{" "}
+                  of {departments.length} departments
+                </p>
+                {activeFilterCount > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {searchQuery.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery("")}
+                        aria-label={`Clear search filter ${searchQuery.trim()}`}
+                        className="inline-flex min-h-8 items-center gap-1 border border-[#c8c8c8] bg-[#f8f9fa] px-2 text-[11px] text-[#333333]"
+                      >
+                        Search: {searchQuery.trim()}
+                        <X aria-hidden="true" className="h-3 w-3" />
+                      </button>
+                    )}
+                    {categoryFilter !== "ALL" && (
+                      <button
+                        type="button"
+                        onClick={() => setCategoryFilter("ALL")}
+                        aria-label={`Clear category filter ${categoryFilter}`}
+                        className="inline-flex min-h-8 items-center gap-1 border border-[#c8c8c8] bg-[#f8f9fa] px-2 text-[11px] text-[#333333]"
+                      >
+                        Category: {categoryFilter}
+                        <X aria-hidden="true" className="h-3 w-3" />
+                      </button>
+                    )}
+                    {statusFilter !== "ALL" && (
+                      <button
+                        type="button"
+                        onClick={() => setStatusFilter("ALL")}
+                        aria-label={`Clear status filter ${statusFilter}`}
+                        className="inline-flex min-h-8 items-center gap-1 border border-[#c8c8c8] bg-[#f8f9fa] px-2 text-[11px] text-[#333333]"
+                      >
+                        Status: {statusFilter}
+                        <X aria-hidden="true" className="h-3 w-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery("");
+                        setCategoryFilter("ALL");
+                        setStatusFilter("ALL");
+                      }}
+                      className="min-h-8 px-2 text-[11px] font-semibold text-[#0052a5] underline underline-offset-2"
+                    >
+                      Clear all
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Departments Table */}
@@ -657,8 +840,9 @@ export function DepartmentsDirectoryClient() {
                   description="Clear filters or click Add Department to register a new one."
                 />
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[820px]">
+                <>
+                <div className="hidden overflow-x-auto lg:block">
+                  <table className="department-directory-table w-full min-w-[900px]">
                     <thead>
                       <tr>
                         <th className="text-center w-12">Sl.#</th>
@@ -667,7 +851,7 @@ export function DepartmentsDirectoryClient() {
                         <th className="text-center w-28">Category</th>
                         <th className="text-left">Assigned Admin(s) / HOD</th>
                         <th className="text-center w-24">Status</th>
-                        <th className="text-center w-[280px]">Actions</th>
+                        <th className="w-[280px] text-center">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -675,6 +859,8 @@ export function DepartmentsDirectoryClient() {
                         const activeAdmins = dept.admins.filter(
                           (a) => a.status === "Active"
                         );
+                        const readiness =
+                          readinessBySlug[dept.slug.toLowerCase()];
                         return (
                           <tr key={dept.id}>
                             <td className="text-center">{index + 1}.</td>
@@ -689,6 +875,14 @@ export function DepartmentsDirectoryClient() {
                                 Est. {dept.establishedYear} · /admin/department/
                                 <span className="font-mono">{dept.slug}</span>
                               </p>
+                              {readiness && (
+                                <div className="mt-2">
+                                  <DepartmentReadinessSummary
+                                    readiness={readiness}
+                                    compact
+                                  />
+                                </div>
+                              )}
                             </td>
                             <td className="text-center">{dept.category}</td>
                             <td>
@@ -725,11 +919,11 @@ export function DepartmentsDirectoryClient() {
                                 {dept.status}
                               </Badge>
                             </td>
-                            <td className="text-center whitespace-nowrap">
-                              <div className="inline-flex flex-wrap items-center justify-center gap-1">
+                            <td className="text-center">
+                              <div className="mx-auto grid max-w-[240px] grid-cols-2 gap-1.5">
                                 <Link
                                   href={`/admin/department/${dept.slug}`}
-                                  className="inline-flex items-center justify-center h-7 px-2.5 text-[11.5px] bg-[#337ab7] hover:bg-[#286090] text-white border border-[#2e6da4] rounded-[2px]"
+                                  className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-[2px] border border-[#2e6da4] bg-[#337ab7] px-2 text-[11.5px] text-white hover:bg-[#286090]"
                                 >
                                   Open Portal
                                 </Link>
@@ -737,6 +931,7 @@ export function DepartmentsDirectoryClient() {
                                   variant="secondary"
                                   size="sm"
                                   onClick={() => openManageAccess(dept)}
+                                  className="h-8 w-full px-2"
                                 >
                                   Manage Access
                                 </Button>
@@ -744,6 +939,7 @@ export function DepartmentsDirectoryClient() {
                                   variant="outline"
                                   size="sm"
                                   onClick={() => openEditDept(dept)}
+                                  className="h-8 w-full"
                                 >
                                   Edit
                                 </Button>
@@ -751,6 +947,7 @@ export function DepartmentsDirectoryClient() {
                                   variant="danger"
                                   size="sm"
                                   onClick={() => setDeleteDeptTarget(dept)}
+                                  className="h-8 w-full"
                                 >
                                   Delete
                                 </Button>
@@ -762,12 +959,119 @@ export function DepartmentsDirectoryClient() {
                     </tbody>
                   </table>
                 </div>
+                <div className="space-y-3 lg:hidden">
+                  {filteredDepartments.map((dept) => {
+                    const activeAdmins = dept.admins.filter(
+                      (admin) => admin.status === "Active"
+                    );
+                    const readiness =
+                      readinessBySlug[dept.slug.toLowerCase()];
+                    return (
+                      <article
+                        key={dept.id}
+                        className="space-y-3 border border-[#c8c8c8] bg-white p-3.5"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="mb-1 flex flex-wrap items-center gap-2">
+                              <span className="text-[12px] font-bold text-[#0052a5]">
+                                {dept.shortCode}
+                              </span>
+                              <Badge variant="navy">{dept.category}</Badge>
+                            </div>
+                            <h3 className="text-[14px] font-semibold leading-snug text-[#111111]">
+                              {dept.name}
+                            </h3>
+                            <p className="mt-1 text-[11.5px] text-[#555555]">
+                              Established {dept.establishedYear}
+                            </p>
+                          </div>
+                          <Badge
+                            variant={
+                              dept.status === "Published"
+                                ? "success"
+                                : dept.status === "Draft"
+                                  ? "warning"
+                                  : "neutral"
+                            }
+                          >
+                            {dept.status}
+                          </Badge>
+                        </div>
+
+                        {readiness && (
+                          <div className="border-t border-[#e5e5e5] pt-2.5">
+                            <DepartmentReadinessSummary readiness={readiness} />
+                          </div>
+                        )}
+
+                        <div className="border-t border-[#e5e5e5] pt-2.5">
+                          <p className="mb-1 text-[11px] font-semibold text-[#555555]">
+                            Assigned admins
+                          </p>
+                          {activeAdmins.length === 0 ? (
+                            <p className="text-[12px] text-[#666666]">
+                              No active admin assigned
+                            </p>
+                          ) : (
+                            <ul className="space-y-1">
+                              {activeAdmins.map((admin) => (
+                                <li
+                                  key={admin.id}
+                                  className="text-[12px] leading-snug text-[#222222]"
+                                >
+                                  <span className="font-medium">
+                                    {admin.name}
+                                  </span>
+                                  <span className="text-[#555555]">
+                                    {" "}· {admin.role}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 border-t border-[#e5e5e5] pt-3">
+                          <Link
+                            href={`/admin/department/${dept.slug}`}
+                            className="col-span-2 inline-flex min-h-10 items-center justify-center border border-[#2e6da4] bg-[#337ab7] px-3 text-[12px] font-semibold text-white hover:bg-[#286090]"
+                          >
+                            Open Portal
+                          </Link>
+                          <Button
+                            variant="secondary"
+                            onClick={() => openManageAccess(dept)}
+                            className="min-h-11 h-auto w-full"
+                          >
+                            Manage Access
+                          </Button>
+                          <Button
+                            variant="outline"
+                            onClick={() => openEditDept(dept)}
+                            className="min-h-11 h-auto w-full"
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="danger"
+                            onClick={() => setDeleteDeptTarget(dept)}
+                            className="col-span-2 min-h-11 h-auto w-full"
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                </>
               )}
             </>
           ) : (
             <>
-              <div className="border-b border-[#cccccc] pb-3 text-center">
-                <h2 className="text-[22px] sm:text-[25px] font-normal text-[#e02020]">
+              <div className="border-b border-[#cccccc] pb-3">
+                <h2 className="text-[22px] sm:text-[25px] font-semibold text-[#0052a5]">
                   Admin Access Logs
                 </h2>
                 <p className="mt-1 text-[12px] text-[#444444]">
@@ -776,7 +1080,7 @@ export function DepartmentsDirectoryClient() {
                 </p>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="hidden overflow-x-auto lg:block">
                 <table className="w-full min-w-[680px]">
                   <thead>
                     <tr>
@@ -809,6 +1113,39 @@ export function DepartmentsDirectoryClient() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+              <div className="space-y-3 lg:hidden">
+                {logs.length === 0 ? (
+                  <EmptyState
+                    title="No activity yet"
+                    description="Department and access changes will appear here."
+                  />
+                ) : (
+                  logs.map((log) => (
+                    <article
+                      key={log.id}
+                      className="space-y-2 border border-[#c8c8c8] bg-white p-3.5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-[12px] font-semibold text-[#111111]">
+                            {log.action}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[#555555]">
+                            {log.timestamp}
+                          </p>
+                        </div>
+                        <Badge variant="navy">{log.departmentCode}</Badge>
+                      </div>
+                      <p className="text-[12px] leading-relaxed text-[#333333]">
+                        {log.details}
+                      </p>
+                      <p className="border-t border-[#e5e5e5] pt-2 text-[11px] text-[#555555]">
+                        Performed by {log.actor}
+                      </p>
+                    </article>
+                  ))
+                )}
               </div>
             </>
           )}
@@ -954,7 +1291,7 @@ export function DepartmentsDirectoryClient() {
       >
         {accessDept && (
           <div className="space-y-5">
-            <div className="overflow-x-auto">
+            <div className="hidden overflow-x-auto lg:block">
               <table className="w-full min-w-[620px]">
                 <thead>
                   <tr>
@@ -1028,6 +1365,69 @@ export function DepartmentsDirectoryClient() {
                   )}
                 </tbody>
               </table>
+            </div>
+            <div className="space-y-3 lg:hidden">
+              {accessDept.admins.length === 0 ? (
+                <div className="border border-dashed border-[#bbbbbb] bg-[#f9fafb] p-4 text-center text-[12px] text-[#555555]">
+                  No admins assigned yet. Add one below.
+                </div>
+              ) : (
+                accessDept.admins.map((admin) => (
+                  <article
+                    key={admin.id}
+                    className="space-y-3 border border-[#c8c8c8] bg-white p-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="break-words text-[13px] font-semibold text-[#111111]">
+                          {admin.name}
+                        </h3>
+                        <p className="mt-0.5 break-all text-[11.5px] text-[#555555]">
+                          {admin.email}
+                        </p>
+                      </div>
+                      <Badge
+                        variant={
+                          admin.status === "Active" ? "success" : "danger"
+                        }
+                      >
+                        {admin.status}
+                      </Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 border-t border-[#e5e5e5] pt-2.5">
+                      <Badge variant="navy">{admin.role}</Badge>
+                      <span className="text-[11px] text-[#555555]">
+                        ID: {admin.employeeId}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          handleToggleAdminStatus(accessDept, admin)
+                        }
+                        className="min-h-10 h-auto w-full whitespace-normal px-2"
+                      >
+                        {admin.status === "Active"
+                          ? "Revoke Access"
+                          : "Activate Access"}
+                      </Button>
+                      <Button
+                        variant="danger"
+                        onClick={() =>
+                          setRemoveAdminTarget({
+                            deptId: accessDept.id,
+                            admin,
+                          })
+                        }
+                        className="min-h-10 h-auto w-full"
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </article>
+                ))
+              )}
             </div>
 
             <form

@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DepartmentState, DepartmentTabId } from "@/types/department";
 import {
-  createDepartmentStarter,
+  createDepartmentFromDirectoryEntry,
   initialDepartmentDirectory,
   mockDepartmentsBySlug,
 } from "@/data/mockDepartment";
+import { getDepartmentReadiness } from "@/lib/departmentReadiness";
 import {
   loadStoredDepartmentState,
   loadStoredDirectory,
@@ -24,6 +25,7 @@ import {
   type ToastTone,
 } from "@/components/ui";
 import { OverviewTab } from "./OverviewTab";
+import { DepartmentReadinessPanel } from "./DepartmentReadinessPanel";
 import { VisionMissionTab } from "./VisionMissionTab";
 import { AcademicsTab } from "./AcademicsTab";
 import { LabsTab } from "./LabsTab";
@@ -36,28 +38,42 @@ interface DepartmentPortalClientProps {
   slug: string;
 }
 
+type SaveFeedback = {
+  status: "idle" | "saved" | "unsaved" | "error";
+  savedAt: number | null;
+};
+
 export function DepartmentPortalClient({ slug }: DepartmentPortalClientProps) {
   const normalizedSlug = slug.toLowerCase();
   const staticInitial = mockDepartmentsBySlug[normalizedSlug] ?? null;
 
   const [data, setData] = useState<DepartmentState | null>(staticInitial);
+  const dataRef = useRef<DepartmentState | null>(staticInitial);
   const [resolved, setResolved] = useState<boolean>(staticInitial !== null);
+  const [saveFeedback, setSaveFeedback] = useState<SaveFeedback>({
+    status: "idle",
+    savedAt: null,
+  });
   const [activeTab, setActiveTab] = useState<DepartmentTabId>("overview");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const overviewSaveRef = useRef<(() => void) | null>(null);
 
   // On mount, check localStorage for any edited state or newly created department (e.g., MME)
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const storedState = loadStoredDepartmentState(normalizedSlug);
       if (storedState) {
+        dataRef.current = storedState;
         setData(storedState);
+        setSaveFeedback({ status: "saved", savedAt: null });
         setResolved(true);
         return;
       }
 
       if (mockDepartmentsBySlug[normalizedSlug]) {
-        setData(mockDepartmentsBySlug[normalizedSlug]);
+        dataRef.current = mockDepartmentsBySlug[normalizedSlug];
+        setData(dataRef.current);
         setResolved(true);
         return;
       }
@@ -67,24 +83,13 @@ export function DepartmentPortalClient({ slug }: DepartmentPortalClientProps) {
         (d) => d.slug.toLowerCase() === normalizedSlug
       );
       if (entry) {
-        const hodAdmin =
-          entry.admins.find((a) => a.role === "HOD" && a.status === "Active") ??
-          entry.admins[0];
-        const starter = createDepartmentStarter({
-          slug: entry.slug,
-          name: entry.name,
-          shortCode: entry.shortCode,
-          category: entry.category,
-          establishedYear: entry.establishedYear,
-          status: entry.status === "Draft" ? "Draft" : "Published",
-          hodName: hodAdmin?.name ?? "Head of Department",
-          hodEmail: hodAdmin?.email ?? `hod.${entry.slug}@nitjsr.ac.in`,
-        });
-        setData(starter);
+        dataRef.current = createDepartmentFromDirectoryEntry(entry);
+        setData(dataRef.current);
         setResolved(true);
         return;
       }
 
+      dataRef.current = null;
       setData(null);
       setResolved(true);
     }, 0);
@@ -93,12 +98,19 @@ export function DepartmentPortalClient({ slug }: DepartmentPortalClientProps) {
 
   const updateData = useCallback(
     (updater: (prev: DepartmentState) => DepartmentState) => {
-      setData((prev) => {
-        if (!prev) return prev;
-        const next = updater(prev);
-        saveStoredDepartmentState(normalizedSlug, next);
-        return next;
+      const previous = dataRef.current;
+      if (!previous) return false;
+
+      const next = updater(previous);
+      dataRef.current = next;
+      setData(next);
+
+      const saved = saveStoredDepartmentState(normalizedSlug, next);
+      setSaveFeedback({
+        status: saved ? "saved" : "error",
+        savedAt: saved ? Date.now() : null,
       });
+      return saved;
     },
     [normalizedSlug]
   );
@@ -113,6 +125,24 @@ export function DepartmentPortalClient({ slug }: DepartmentPortalClientProps) {
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const handleSaveCurrent = useCallback(() => {
+    if (!data) return;
+    if (activeTab === "overview") {
+      overviewSaveRef.current?.();
+      return;
+    }
+
+    updateData((current) => current);
+  }, [activeTab, data, updateData]);
+
+  const markOverviewDirty = useCallback(() => {
+    setSaveFeedback({ status: "unsaved", savedAt: null });
+  }, []);
+
+  const registerOverviewSave = useCallback((save: (() => void) | null) => {
+    overviewSaveRef.current = save;
   }, []);
 
   if (!resolved) {
@@ -193,6 +223,20 @@ export function DepartmentPortalClient({ slug }: DepartmentPortalClientProps) {
   const currentHod = data.people.faculty.find(
     (f) => f.id === data.overview.hodFacultyId
   );
+  const readiness = getDepartmentReadiness(data);
+  const saveMessage =
+    saveFeedback.status === "unsaved"
+      ? "Unsaved changes"
+      : saveFeedback.status === "error"
+        ? "Could not save locally"
+        : saveFeedback.status === "saved"
+          ? saveFeedback.savedAt
+            ? `Saved locally at ${new Date(saveFeedback.savedAt).toLocaleTimeString(
+                "en-US",
+                { hour: "numeric", minute: "2-digit" }
+              )}`
+            : "Saved locally"
+          : "Demo data · edits save in this browser";
 
   return (
     <>
@@ -207,11 +251,19 @@ export function DepartmentPortalClient({ slug }: DepartmentPortalClientProps) {
         onSelectTab={setActiveTab}
         onToggleStatus={handleToggleStatus}
         onPreview={() => setPreviewOpen(true)}
+        onSave={handleSaveCurrent}
+        saveMessage={saveMessage}
+        saveStatus={saveFeedback.status}
         onSignOut={() =>
           notify("Sign out is disabled in local demo mode.", "info")
         }
         pendingAlumniCount={data.alumni.pendingUpdates.length}
       >
+        <DepartmentReadinessPanel
+          readiness={readiness}
+          onSelectTab={setActiveTab}
+        />
+
         {activeTab === "overview" && (
           <OverviewTab
             key={`overview-${normalizedSlug}`}
@@ -219,6 +271,8 @@ export function DepartmentPortalClient({ slug }: DepartmentPortalClientProps) {
             faculty={data.people.faculty}
             onSave={(overview) => updateData((prev) => ({ ...prev, overview }))}
             onNotify={notify}
+            onDirty={markOverviewDirty}
+            onRegisterSave={registerOverviewSave}
           />
         )}
 
