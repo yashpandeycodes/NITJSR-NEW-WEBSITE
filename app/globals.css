@@ -2,25 +2,58 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #111111;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-sans: Arial, Helvetica, sans-serif;
+  --font-mono: Consolas, "Courier New", monospace;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: #ffffff;
+  color: #111111;
   font-family: Arial, Helvetica, sans-serif;
+}
+
+/* Authentic NIT Jamshedpur government-portal table styling */
+.nit-portal table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid #8c8c8c;
+  background-color: #ffffff;
+}
+
+.nit-portal thead th {
+  background-color: #000000 !important;
+  color: #ffffff !important;
+  border: 1px solid #333333;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  padding: 6px 10px;
+}
+
+.nit-portal tbody td {
+  border: 1px solid #b5b5b5;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  vertical-align: middle;
+  color: #111111;
+}
+
+.nit-portal tbody tr:nth-child(even) {
+  background-color: #f9f9f9;
+}
+
+.nit-portal tbody tr:hover {
+  background-color: #eef5fc;
+}
+
+/* Keep form sections flat and sharp like classic government portals */
+.nit-portal a {
+  text-underline-offset: 2px;
 }
